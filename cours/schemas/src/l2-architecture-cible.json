@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Level 2 — une architecture cible sur plusieurs hôtes",
+    "output": "cours/schemas/l2-architecture-cible.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "users",
+      "type": "external",
+      "label": "Utilisateurs",
+      "sublabel": "navigateurs",
+      "pos": [
+        20,
+        60
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "vip",
+      "type": "cloud",
+      "label": "IP virtuelle",
+      "sublabel": "bascule entre nœuds",
+      "pos": [
+        200,
+        60
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "traefik",
+      "type": "cloud",
+      "label": "Traefik × 3",
+      "sublabel": "entrée unique",
+      "pos": [
+        390,
+        60
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "consul",
+      "type": "backend",
+      "label": "Consul × 3",
+      "sublabel": "quorum : 2 sur 3",
+      "pos": [
+        390,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "gui",
+      "type": "frontend",
+      "label": "GUI × 3",
+      "sublabel": "sans état",
+      "pos": [
+        390,
+        400
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "manager",
+      "type": "backend",
+      "label": "Manager × 3",
+      "sublabel": "file de tâches partagée",
+      "pos": [
+        610,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "keycloak",
+      "type": "security",
+      "label": "Keycloak × 3",
+      "sublabel": "sessions partagées",
+      "pos": [
+        610,
+        400
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL × 3",
+      "sublabel": "1 primaire, 2 réplicas",
+      "pos": [
+        830,
+        400
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "brand": "postgresql"
+    },
+    {
+      "id": "node1",
+      "type": "backend",
+      "label": "store-node 1",
+      "sublabel": "stores et leurs bases",
+      "pos": [
+        1070,
+        60
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "brand": "docker"
+    },
+    {
+      "id": "node2",
+      "type": "backend",
+      "label": "store-node N",
+      "sublabel": "stores et leurs bases",
+      "pos": [
+        1070,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "brand": "docker"
+    },
+    {
+      "id": "stock",
+      "type": "database",
+      "label": "Stockage répliqué",
+      "sublabel": "fichiers, sauvegardes",
+      "pos": [
+        1070,
+        400
+      ],
+      "size": [
+        150,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Plan de contrôle : 3 nœuds identiques",
+      "wraps": [
+        "traefik",
+        "consul",
+        "gui",
+        "manager",
+        "keycloak",
+        "pg"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Ferme de store-nodes",
+      "wraps": [
+        "node1",
+        "node2"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "u-vip",
+      "from": "users",
+      "to": "vip",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "vip-t",
+      "from": "vip",
+      "to": "traefik",
+      "variant": "emphasis"
+    },
+    {
+      "id": "t-n1",
+      "from": "traefik",
+      "to": "node1",
+      "label": "route vers le store de l'utilisateur",
+      "variant": "emphasis"
+    },
+    {
+      "id": "t-c",
+      "from": "traefik",
+      "to": "consul",
+      "label": "lit le catalogue"
+    },
+    {
+      "id": "m-n2",
+      "from": "manager",
+      "to": "node2",
+      "label": "choisit le nœud, crée le store",
+      "variant": "dashed"
+    },
+    {
+      "id": "m-pg",
+      "from": "manager",
+      "to": "pg",
+      "label": "SQL",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "k-pg",
+      "from": "keycloak",
+      "to": "pg",
+      "label": "SQL"
+    },
+    {
+      "id": "n2-s",
+      "from": "node2",
+      "to": "stock",
+      "label": "écrit"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Pourquoi trois nœuds",
+      "items": [
+        "Un vote à la majorité survit à une panne",
+        "Vaut pour Consul et pour l'élection du primaire PostgreSQL"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Ce qui n'est pas dessiné",
+      "items": [
+        "Les stores s'enregistrent dans Consul",
+        "Traefik route aussi vers GUI, Manager et Keycloak"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Un store, une instance",
+      "items": [
+        "Données hors du nœud : rien n'est perdu",
+        "Nœud en panne : le store est relancé ailleurs"
+      ]
+    }
+  ]
+}

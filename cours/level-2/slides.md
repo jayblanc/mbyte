@@ -684,6 +684,72 @@ La réplication est proposée en sujet de projet.
 
 ---
 
+<style scoped>section { font-size: 21px; }</style>
+
+## Combien de connexions pour un serveur ?
+
+Idée reçue : « pas plus de 65 535 connexions par serveur, puisqu'il n'y a que 65 535 ports ».
+
+Une connexion TCP est identifiée par **quatre** valeurs :
+
+`(IP du client, port du client, IP du serveur, port du serveur)`
+
+- Le serveur écoute sur **un seul port** et le garde pour toutes ses connexions. Chaque connexion acceptée reçoit un nouveau *descripteur de fichier*, pas un nouveau port.
+- C'est le **client** qui consomme un port par connexion. La limite s'applique donc à *un client vers un serveur*.
+- Une **WebSocket** ne change rien : la requête `Upgrade` transforme la connexion HTTP **déjà ouverte**, sur le même port.
+
+Les vraies limites : les descripteurs de fichiers (`ulimit -n`) et la mémoire par connexion. Des centaines de milliers de connexions sont courantes.
+
+**Mais** derrière un reverse proxy, le serveur n'a qu'**un seul client** : le proxy. Entre Traefik et *un* Manager, la limite revient, et plus bas encore : environ 28 000 ports éphémères par défaut sous Linux.
+
+---
+
+<style scoped>table { font-size: 21px; }</style>
+
+## Les vraies limites d'un hôte
+
+Combien de stores sur **une** machine ? Ce qui cède, dans l'ordre :
+
+| Limite | Pourquoi | Ordre de grandeur |
+|---|---|---|
+| **Mémoire** | Chaque store : une JVM et un PostgreSQL | Quelques centaines de stores |
+| **Réseau bridge** | Un bridge Linux accepte 1 023 conteneurs | Environ 500 stores (2 conteneurs chacun) |
+| **Plan d'adressage** | `172.25.0.0/16` : 65 534 adresses | Environ 32 000 stores |
+| **Proxy → Manager** | Ports éphémères de Traefik vers un Manager | Environ 28 000 utilisateurs connectés |
+
+- Les WebSockets du Manager suivent les **utilisateurs connectés**, pas les stores.
+- La première limite est la plus banale : la mémoire. Elle se mesure (`docker stats`), elle ne se devine pas.
+
+Un hôte unique plafonne à quelques centaines de stores. Au-delà : **plusieurs hôtes**, donc un Manager qui choisit *où* placer un store. C'est le travail d'un orchestrateur.
+
+---
+
+## Une cible sur plusieurs hôtes
+
+![w:1150](../schemas/l2-architecture-cible.png)
+
+---
+
+<style scoped>section { font-size: 21px; } table { font-size: 19px; }</style>
+
+## Lire cette cible
+
+**Deux familles de machines**, qui ne grossissent pas pour la même raison :
+
+| | Plan de contrôle | Ferme de *store-nodes* |
+|---|---|---|
+| Contient | Traefik, GUI, Manager, Keycloak, Consul, PostgreSQL | Les stores et leurs bases |
+| Combien | **3 nœuds**, identiques | Autant que nécessaire |
+| On en ajoute pour | Tolérer une panne | Héberger plus de stores |
+
+**Pourquoi trois nœuds et pas deux ?** Consul, comme l'élection du primaire PostgreSQL, décide à la **majorité**. À deux, un nœud perdu et il n'y a plus de majorité : tout s'arrête. À trois, on en perd un sans interruption.
+
+**Et les stores ?** Une seule instance par store, mais ses données sont **hors du nœud** (stockage répliqué). Si le nœud tombe, rien n'est perdu et le Manager relance le store ailleurs : quelques minutes d'arrêt, pour les seuls utilisateurs de ce nœud.
+
+**Ce que mByte ne sait pas encore faire** : piloter un Docker distant, choisir un nœud, router par Consul, sortir les fichiers du conteneur. Autant de sujets de projet, et le métier de Kubernetes ou de Nomad.
+
+---
+
 ## Chercher un goulet d'étranglement
 
 Une méthode, pas une recette :

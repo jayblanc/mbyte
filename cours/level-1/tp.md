@@ -60,7 +60,7 @@ Faire le même exercice pour le service `keycloak`. Qu'est-ce qui change ? Qu'es
 
 ## Étape 3 — Le store dans une JVM locale (45 min)
 
-Le principe est celui décrit pour le manager dans `DEPLOY_LOCAL_MANAGER.md` : on arrête un conteneur et on lance le même composant depuis les sources, en le branchant sur les conteneurs restants par leurs adresses IP.
+Le principe est celui décrit pour le manager dans `DEPLOY_LOCAL_MANAGER.md` : on lance un composant depuis les sources, en le branchant sur les conteneurs restants par leurs adresses IP.
 
 1. Lancer le store en mode dev, branché sur la base `storedev`, Keycloak et Consul du compose :
 
@@ -74,8 +74,26 @@ Le principe est celui décrit pour le manager dans `DEPLOY_LOCAL_MANAGER.md` : o
    ```
 
 2. Vérifier que le store répond : `http://localhost:8089/q/health`.
-3. Dans l'IDE, attacher un débogueur distant sur le port **5005** (ouvert par défaut en mode dev).
-4. Poser un point d'arrêt dans `FileServiceBean.add(...)`, déclencher la création d'un dossier, puis avancer pas à pas.
+3. Lancer une GUI locale branchée sur ce store. La GUI de Docker (`https://www.mbyte.fr`) n'appelle que les stores de Docker : elle ne voit pas le vôtre. Dans un second terminal :
+
+   ```bash
+   cd gui
+   npm install
+   VITE_API_MANAGER_BASE_URL=http://172.25.0.6:8080 \
+   VITE_API_STORE_BASE_URL=http://localhost:8089 \
+   VITE_OIDC_AUTHORITY=https://auth.mbyte.fr/realms/mbyte \
+   VITE_OIDC_CLIENT_ID=mbyte-local-gui \
+   VITE_OIDC_SCOPE="openid profile email" \
+   npm run dev
+   ```
+
+   Ouvrir `http://localhost:5173` et se connecter avec le compte de l'étape 1.
+4. Dans l'IDE, attacher un débogueur distant (« Remote JVM Debug ») sur le port **5005**, ouvert par défaut en mode dev.
+5. Poser un point d'arrêt dans `FileServiceBean.add(...)`, créer un dossier depuis la GUI locale, puis avancer pas à pas.
+
+Ce store local est vide : il utilise la base `storedev`, pas celle du store créé à l'étape 1.
+
+> Les étapes 1 et 3 tiennent en une commande : `bash .claude/skills/mbyte-run/mbyte.sh dev store <votre identifiant>` (le débogueur est alors sur le port **5006**). Faites-les à la main une première fois pour voir ce que le script branche, puis utilisez-le pour la suite. Voir `.claude/skills/mbyte-run/README.md`.
 
 **À observer et à noter** (on expliquera ces observations au level 3)
 
