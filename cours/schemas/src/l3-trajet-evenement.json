@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Level 3 — le trajet d'un événement lors d'un dépôt de fichier",
+    "output": "cours/schemas/l3-trajet-evenement.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "emphasis": {
+          "label": "appel principal"
+        },
+        "return": {
+          "label": "retour"
+        },
+        "dashed": {
+          "label": "asynchrone"
+        },
+        "default": {
+          "label": "appel"
+        }
+      }
+    }
+  },
+  "participants": [
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "NodesResource",
+      "sublabel": "API REST"
+    },
+    {
+      "id": "files",
+      "type": "backend",
+      "label": "FileServiceBean",
+      "sublabel": "@ApplicationScoped"
+    },
+    {
+      "id": "data",
+      "type": "backend",
+      "label": "DataStore",
+      "sublabel": "blobs"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "table node"
+    },
+    {
+      "id": "notif",
+      "type": "backend",
+      "label": "NotificationService",
+      "sublabel": "@TransactionScoped"
+    },
+    {
+      "id": "bus",
+      "type": "messagebus",
+      "label": "EventBus",
+      "sublabel": "topic notification"
+    },
+    {
+      "id": "listeners",
+      "type": "backend",
+      "label": "Listeners",
+      "sublabel": "logger, index"
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 480,
+      "label": "Dans la transaction"
+    },
+    {
+      "from": 490,
+      "to": 640,
+      "label": "Après le commit"
+    }
+  ],
+  "messages": [
+    {
+      "id": "add",
+      "from": "api",
+      "to": "files",
+      "y": 170,
+      "label": "add(parent, name, content)",
+      "variant": "emphasis",
+      "note": "@Transactional : la transaction commence"
+    },
+    {
+      "id": "put",
+      "from": "files",
+      "to": "data",
+      "y": 240,
+      "label": "put(content)"
+    },
+    {
+      "id": "key",
+      "from": "data",
+      "to": "files",
+      "y": 270,
+      "label": "clé SHA-256",
+      "variant": "return"
+    },
+    {
+      "id": "persist",
+      "from": "files",
+      "to": "db",
+      "y": 305,
+      "label": "persist(node)"
+    },
+    {
+      "id": "notify",
+      "from": "files",
+      "to": "notif",
+      "y": 340,
+      "label": "notify(\"file.create\")",
+      "note": "L'événement est mis en attente, rien n'est publié"
+    },
+    {
+      "id": "id",
+      "from": "files",
+      "to": "api",
+      "y": 420,
+      "label": "identifiant du nœud",
+      "variant": "return",
+      "note": "Fin de la méthode : commit"
+    },
+    {
+      "id": "publish",
+      "from": "notif",
+      "to": "bus",
+      "y": 510,
+      "label": "publish(event)",
+      "variant": "dashed",
+      "note": "Seulement si la transaction est validée"
+    },
+    {
+      "id": "consume",
+      "from": "bus",
+      "to": "listeners",
+      "y": 590,
+      "label": "@ConsumeEvent",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Pourquoi après le commit",
+      "items": [
+        "Un listener ne voit jamais une donnée qui sera annulée",
+        "Un listener en erreur ne fait pas échouer le dépôt"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Ce que ça coûte",
+      "items": [
+        "Si la JVM s'arrête entre le commit et la publication, l'événement est perdu",
+        "Le bus ne sort pas de la JVM"
+      ]
+    }
+  ]
+}

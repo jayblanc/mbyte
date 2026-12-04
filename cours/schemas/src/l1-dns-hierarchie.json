@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "diagram_type": "tree",
+  "meta": { "title": "Level 1 — la hiérarchie des noms de domaine", "output": "cours/schemas/l1-dns-hierarchie.html", "quality_profile": "showcase" },
+  "layout": { "direction": "down" },
+  "nodes": [
+    { "id": "root", "label": ". (racine)", "sublabel": "13 serveurs racine" },
+    { "id": "fr", "label": "fr", "parent": "root", "sublabel": "registre : AFNIC" },
+    { "id": "com", "label": "com", "parent": "root", "sublabel": "registre : Verisign" },
+    { "id": "org", "label": "org", "parent": "root", "sublabel": "domaine générique" },
+    { "id": "mbyte", "label": "mbyte.fr", "parent": "fr", "sublabel": "zone du projet" },
+    { "id": "ul", "label": "univ-lorraine.fr", "parent": "fr", "sublabel": "une autre zone" },
+    { "id": "www", "label": "www", "parent": "mbyte", "sublabel": "la GUI" },
+    { "id": "auth", "label": "auth", "parent": "mbyte", "sublabel": "Keycloak" },
+    { "id": "manager", "label": "manager", "parent": "mbyte", "sublabel": "le Manager" },
+    { "id": "s", "label": "s", "parent": "mbyte", "sublabel": "les stores" },
+    { "id": "joker", "label": "*.s.mbyte.fr", "parent": "s", "sublabel": "joker : un nom par store" }
+  ]
+}

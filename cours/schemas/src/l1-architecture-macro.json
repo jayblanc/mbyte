@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "mByte — architecture macro",
+    "output": "cours/schemas/l1-architecture-macro.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1230,
+      540
+    ]
+  },
+  "components": [
+    {
+      "id": "navigateur",
+      "type": "external",
+      "label": "Navigateur",
+      "sublabel": "*.mbyte.fr → 127.0.0.1",
+      "pos": [
+        30,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "traefik",
+      "type": "cloud",
+      "label": "Traefik",
+      "sublabel": "reverse proxy :80 / :443",
+      "pos": [
+        220,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.proxy"
+    },
+    {
+      "id": "keycloak",
+      "type": "security",
+      "label": "Keycloak",
+      "sublabel": "serveur OIDC",
+      "pos": [
+        490,
+        80
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.auth"
+    },
+    {
+      "id": "gui",
+      "type": "frontend",
+      "label": "GUI",
+      "sublabel": "SPA React",
+      "brand": "react",
+      "pos": [
+        490,
+        380
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.gui"
+    },
+    {
+      "id": "manager",
+      "type": "backend",
+      "label": "Manager",
+      "sublabel": "Quarkus :8080",
+      "pos": [
+        490,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.manager"
+    },
+    {
+      "id": "store",
+      "type": "backend",
+      "label": "Store",
+      "sublabel": "Quarkus, un par utilisateur",
+      "pos": [
+        770,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "consul",
+      "type": "cloud",
+      "label": "Consul",
+      "sublabel": "registre de services",
+      "pos": [
+        1040,
+        380
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.registry"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "bases keycloak + manager",
+      "brand": "postgresql",
+      "pos": [
+        770,
+        80
+      ],
+      "size": [
+        150,
+        60
+      ],
+      "tag": "mbyte.db"
+    },
+    {
+      "id": "storedb",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "base du store",
+      "brand": "postgresql",
+      "pos": [
+        1040,
+        230
+      ],
+      "size": [
+        150,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Hôte Docker — réseau mbyte.fr (172.25.0.0/16)",
+      "wraps": [
+        "traefik",
+        "keycloak",
+        "gui",
+        "manager",
+        "store",
+        "consul",
+        "db",
+        "storedb"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Créé à la demande par le Manager",
+      "wraps": [
+        "store",
+        "storedb"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "nav-traefik",
+      "from": "navigateur",
+      "to": "traefik",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "traefik-keycloak",
+      "from": "traefik",
+      "to": "keycloak",
+      "label": "auth.mbyte.fr",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "traefik-gui",
+      "from": "traefik",
+      "to": "gui",
+      "label": "www.mbyte.fr",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "traefik-manager",
+      "from": "traefik",
+      "to": "manager",
+      "label": "manager.mbyte.fr"
+    },
+    {
+      "id": "traefik-store",
+      "from": "traefik",
+      "to": "store",
+      "label": "<nom>.s.mbyte.fr",
+      "fromSide": "bottom",
+      "toSide": "bottom"
+    },
+    {
+      "id": "keycloak-db",
+      "from": "keycloak",
+      "to": "db",
+      "label": "SQL"
+    },
+    {
+      "id": "manager-db",
+      "from": "manager",
+      "to": "db",
+      "label": "SQL",
+      "fromSide": "right",
+      "toSide": "bottom"
+    },
+    {
+      "id": "manager-store",
+      "from": "manager",
+      "to": "store",
+      "label": "crée (API Docker)",
+      "variant": "dashed",
+      "labelDx": 16
+    },
+    {
+      "id": "store-storedb",
+      "from": "store",
+      "to": "storedb",
+      "label": "SQL"
+    },
+    {
+      "id": "store-consul",
+      "from": "store",
+      "to": "consul",
+      "label": "s'enregistre",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "left"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Infrastructure",
+      "items": [
+        "Traefik route par nom de domaine",
+        "Consul tient l'annuaire des stores"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Composants métier",
+      "items": [
+        "Manager : gère les stores de chaque utilisateur",
+        "Store : fichiers et dossiers d'un utilisateur"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Composants externes",
+      "items": [
+        "Keycloak : authentification centralisée (OIDC)",
+        "PostgreSQL : persistance"
+      ]
+    }
+  ]
+}

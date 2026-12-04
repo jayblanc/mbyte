@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Level 3 — un composant, plusieurs protocoles",
+    "output": "cours/schemas/l3-boite-noire.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "rest",
+      "type": "frontend",
+      "label": "Adaptateur REST",
+      "sublabel": "JAX-RS, HTTP + JSON",
+      "tag": "dans mByte",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "soap",
+      "type": "frontend",
+      "label": "Adaptateur SOAP",
+      "sublabel": "JAX-WS, HTTP + XML",
+      "pos": [
+        40,
+        170
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "rmi",
+      "type": "frontend",
+      "label": "Adaptateur RMI",
+      "sublabel": "appel Java à distance",
+      "pos": [
+        40,
+        280
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "ftp",
+      "type": "frontend",
+      "label": "Adaptateur FTP / WebDAV",
+      "sublabel": "commandes de fichiers",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "files",
+      "type": "backend",
+      "label": "FileService",
+      "sublabel": "interface Java",
+      "tag": "logique métier",
+      "pos": [
+        480,
+        40
+      ],
+      "size": [
+        190,
+        430
+      ]
+    },
+    {
+      "id": "data",
+      "type": "backend",
+      "label": "DataStore",
+      "sublabel": "contenu des fichiers",
+      "pos": [
+        880,
+        150
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "arborescence",
+      "pos": [
+        880,
+        300
+      ],
+      "size": [
+        190,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "La boîte noire",
+      "wraps": [
+        "files",
+        "data",
+        "pg"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "rest-files",
+      "from": "rest",
+      "to": "files",
+      "label": "list(), add(), remove()",
+      "variant": "emphasis"
+    },
+    {
+      "id": "soap-files",
+      "from": "soap",
+      "to": "files",
+      "variant": "dashed"
+    },
+    {
+      "id": "rmi-files",
+      "from": "rmi",
+      "to": "files",
+      "variant": "dashed"
+    },
+    {
+      "id": "ftp-files",
+      "from": "ftp",
+      "to": "files",
+      "variant": "dashed"
+    },
+    {
+      "id": "files-data",
+      "from": "files",
+      "to": "data",
+      "label": "put / get",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "files-pg",
+      "from": "files",
+      "to": "pg",
+      "label": "JPA",
+      "fromSide": "right",
+      "toSide": "left"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Un adaptateur",
+      "items": [
+        "Traduit le protocole en appels Java",
+        "Traduit les résultats et les erreurs en retour",
+        "Ne contient aucune règle métier"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Le composant",
+      "items": [
+        "Ne sait pas par quel protocole il est appelé",
+        "Peut changer sans toucher aux adaptateurs"
+      ]
+    }
+  ]
+}
