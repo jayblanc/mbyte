@@ -23,6 +23,78 @@ code() { curl -sk -m 5 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null; }
 listening() { ss -ltn 2>/dev/null | grep -q ":$1 "; }
 line() { printf '  %-34s %s\n' "$1" "$2"; }
 
+GUI_LOG="$ROOT/gui/target/gui-dev.log"
+
+# Arrête un processus et tous ses descendants (mvnw lance Maven, qui lance la JVM de dev).
+kill_tree() {
+  local p
+  for p in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$p"; done
+  kill "$1" 2>/dev/null
+}
+
+gui_stop() {
+  local pid
+  pid=$(ss -ltnp 2>/dev/null | grep ":$PORT_GUI " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+  [ -n "$pid" ] || return 0
+  kill -- "-$(ps -o pgid= -p "$pid" | tr -d ' ')" 2>/dev/null || kill "$pid" 2>/dev/null
+  for _ in $(seq 1 20); do listening $PORT_GUI || break; sleep 0.25; done
+}
+
+# Les variables VITE_* sont lues au démarrage de Vite : on les fixe ici selon ce qui tourne hors Docker.
+# $1 : composant en cours de lancement (pas encore joignable), ou vide.
+gui_env() {
+  local manager_url="http://$IP_MANAGER:8080"
+  if [ "${1:-}" = manager ] || [ "$(code http://localhost:$PORT_MANAGER/q/health)" = 200 ]; then
+    manager_url="http://localhost:$PORT_MANAGER"
+  fi
+  export VITE_API_MANAGER_BASE_URL="$manager_url"
+  export VITE_OIDC_AUTHORITY="$ISSUER"
+  export VITE_OIDC_CLIENT_ID=mbyte-local-gui
+  export VITE_OIDC_SCOPE="openid profile email"
+  unset VITE_API_STORE_BASE_URL
+  if [ "${1:-}" = store ] || [ "$(code http://localhost:$PORT_STORE/q/health)" = 200 ]; then
+    export VITE_API_STORE_BASE_URL="http://localhost:$PORT_STORE"
+  fi
+  echo ">>> gui sur http://localhost:$PORT_GUI"
+  echo "    manager : $manager_url"
+  echo "    store   : ${VITE_API_STORE_BASE_URL:-stores Docker (https://<utilisateur>.s.mbyte.fr)}"
+}
+
+# Met la gui locale en accord avec les composants hors Docker : la (re)lance en tâche de fond s'il y en a
+# un, l'arrête sinon. Un manager ou un store hors Docker n'est joignable que par cette gui.
+gui_sync() {
+  local launching="${1:-}"
+  gui_stop
+  if [ -z "$launching" ] \
+     && [ "$(code http://localhost:$PORT_MANAGER/q/health)" != 200 ] \
+     && [ "$(code http://localhost:$PORT_STORE/q/health)" != 200 ]; then
+    echo ">>> plus de composant hors Docker : gui locale arrêtée, utiliser https://www.mbyte.fr"
+    return 0
+  fi
+  gui_env "$launching"
+  ( cd gui || exit 1
+    [ -d node_modules ] || npm install >/dev/null 2>&1
+    mkdir -p target
+    setsid nohup npm run dev -- --port $PORT_GUI --strictPort > "$GUI_LOG" 2>&1 < /dev/null & )
+  for _ in $(seq 1 40); do listening $PORT_GUI && break; sleep 0.25; done
+  listening $PORT_GUI && echo "    (tâche de fond, journal : ${GUI_LOG#"$ROOT"/})" \
+    || echo "ATTENTION : la gui locale n'a pas démarré, voir ${GUI_LOG#"$ROOT"/}" >&2
+}
+
+# Lance un composant Quarkus au premier plan avec la gui locale, et remet la gui en accord à l'arrêt.
+run_quarkus() {
+  local comp="$1"; shift
+  gui_sync "$comp"
+  ( cd "$comp" && exec ./mvnw quarkus:dev "$@" ) &
+  local child=$!
+  trap 'kill_tree '"$child" INT TERM
+  wait $child; wait $child 2>/dev/null
+  trap - INT TERM
+  echo ">>> $comp hors Docker arrêté"
+  gui_sync
+  if [ "$comp" = manager ]; then echo ">>> le conteneur du manager est toujours arrêté : mbyte.sh restore manager"; fi
+}
+
 need_stack() {
   [ "$(code http://$IP_KEYCLOAK/realms/mbyte)" = 200 ] \
     || die "Keycloak ne répond pas sur $IP_KEYCLOAK. Lancer d'abord : mbyte.sh up"
@@ -67,6 +139,7 @@ cmd_stop() {
   stores=$(docker ps -q --filter 'name=^mbyte\.fr\.')
   # shellcheck disable=SC2086
   [ -n "$stores" ] && docker stop $stores >/dev/null && echo "Conteneurs de stores arrêtés."
+  gui_stop
   docker compose stop
 }
 
@@ -97,7 +170,7 @@ cmd_dev() {
       listening $PORT_MANAGER && die "le port $PORT_MANAGER est déjà utilisé (manager déjà lancé ?)"
       docker compose stop manager
       echo ">>> manager sur http://localhost:$PORT_MANAGER — débogueur sur $DEBUG_MANAGER"
-      cd manager && exec ./mvnw quarkus:dev \
+      run_quarkus manager \
         -Ddebug=$DEBUG_MANAGER \
         -Dquarkus.http.port=$PORT_MANAGER \
         -Dquarkus.oidc.auth-server-url=http://$IP_KEYCLOAK/realms/mbyte \
@@ -109,7 +182,7 @@ cmd_dev() {
       [ -n "$owner" ] || die "usage : dev store <identifiant Keycloak du propriétaire>"
       listening $PORT_STORE && die "le port $PORT_STORE est déjà utilisé (store déjà lancé ?)"
       echo ">>> store de '$owner' sur http://localhost:$PORT_STORE — débogueur sur $DEBUG_STORE — base storedev"
-      cd store && exec ./mvnw quarkus:dev \
+      run_quarkus store \
         -Ddebug=$DEBUG_STORE \
         -Dquarkus.http.port=$PORT_STORE \
         -Dquarkus.oidc.auth-server-url=http://$IP_KEYCLOAK/realms/mbyte \
@@ -118,20 +191,8 @@ cmd_dev() {
         -Dstore.auth.owner="$owner"
       ;;
     gui)
-      listening $PORT_GUI && die "le port $PORT_GUI est déjà utilisé (gui déjà lancée ?)"
-      # Les variables VITE_* sont lues au démarrage de Vite : on choisit ici, selon ce qui tourne.
-      local manager_url="http://$IP_MANAGER:8080"
-      [ "$(code http://localhost:$PORT_MANAGER/q/health)" = 200 ] && manager_url="http://localhost:$PORT_MANAGER"
-      export VITE_API_MANAGER_BASE_URL="$manager_url"
-      export VITE_OIDC_AUTHORITY="$ISSUER"
-      export VITE_OIDC_CLIENT_ID=mbyte-local-gui
-      export VITE_OIDC_SCOPE="openid profile email"
-      if [ "$(code http://localhost:$PORT_STORE/q/health)" = 200 ]; then
-        export VITE_API_STORE_BASE_URL="http://localhost:$PORT_STORE"
-      fi
-      echo ">>> gui sur http://localhost:$PORT_GUI"
-      echo "    manager : $manager_url"
-      echo "    store   : ${VITE_API_STORE_BASE_URL:-stores Docker (https://<utilisateur>.s.mbyte.fr)}"
+      gui_stop   # remplace la gui lancée en tâche de fond par dev manager / dev store
+      gui_env
       cd gui || exit 1
       [ -d node_modules ] || npm install || die "npm install en échec"
       exec npm run dev -- --port $PORT_GUI --strictPort
@@ -158,7 +219,7 @@ cmd_redeploy() {
 cmd_restore() {
   case "${1:-}" in
     manager|gui)
-      docker compose up -d "$1" && return
+      if docker compose up -d "$1"; then [ "$1" = manager ] && gui_sync; return 0; fi
       # Un store créé pendant que le composant était hors Docker a pu prendre son adresse IP fixe :
       # on arrête les stores, on remet le composant, on relance les stores (ils reçoivent une autre adresse).
       local stores
@@ -167,7 +228,8 @@ cmd_restore() {
       echo "Adresse IP de $1 occupée par un conteneur de store : libération."
       # shellcheck disable=SC2086
       docker stop $stores >/dev/null && docker compose up -d "$1" && docker start $stores >/dev/null \
-        && echo "$1 remis en service, stores relancés." ;;
+        && echo "$1 remis en service, stores relancés."
+      [ "$1" = manager ] && gui_sync ;;
     *) die "usage : restore <manager|gui>  (le store hors Docker n'a pas de conteneur à remettre)" ;;
   esac
 }
@@ -182,7 +244,8 @@ mbyte.sh status                 conteneurs, points d'accès, composants hors Doc
 mbyte.sh logs <service> [n]     dernières lignes d'un service du compose
 mbyte.sh dev manager            manager hors Docker (arrête son conteneur), port 8088, débogueur 5005
 mbyte.sh dev store <owner>      store hors Docker, port 8089, débogueur 5006, base storedev
-mbyte.sh dev gui                gui hors Docker avec Vite, port 5173
+                                (ces deux commandes lancent aussi la gui locale, en tâche de fond)
+mbyte.sh dev gui                gui seule hors Docker avec Vite, port 5173, au premier plan
 mbyte.sh restore <manager|gui>  remet le conteneur du composant en service
 mbyte.sh redeploy <composant>   reconstruit l'image et recrée le conteneur
 EOF

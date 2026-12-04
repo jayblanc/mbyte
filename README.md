@@ -175,6 +175,22 @@ Notice that we are using docker compose network IPs to connect to other services
 You can repeat the same for the store module if needed.
 You can also use the IDE to run the module in dev mode.
 
+Do not use port 8080 for a local module: Traefik already publishes it on the host.
+
+A module running outside Docker is not reachable from the GUI served at https://www.mbyte.fr, which only calls the manager and the stores running in Docker. 
+You also need a local GUI (http://localhost:5173) configured to call your local module.
+
+The `mbyte.sh` script does all of this in one command (stop the container, start the module in dev mode with a debugger, start the local GUI):
+
+```bash
+bash .claude/skills/mbyte-run/mbyte.sh dev manager        # manager on port 8088, debugger on 5005
+bash .claude/skills/mbyte-run/mbyte.sh dev store <owner>  # store on port 8089, debugger on 5006
+bash .claude/skills/mbyte-run/mbyte.sh restore manager    # back to the Docker container
+```
+
+See [.claude/skills/mbyte-run/README.md](.claude/skills/mbyte-run/README.md) for the full documentation of the script (in French), 
+and [DEPLOY_LOCAL_MANAGER.md](DEPLOY_LOCAL_MANAGER.md) and [DEPLOY_LOCAL_GUI.md](DEPLOY_LOCAL_GUI.md) for the same steps done by hand.
+
 ### Using the application
 
 Visit http://www.mbyte.fr to access the main web interface. 
