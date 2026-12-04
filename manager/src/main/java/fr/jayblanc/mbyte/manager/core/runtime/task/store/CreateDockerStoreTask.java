@@ -72,36 +72,40 @@ public class CreateDockerStoreTask extends Task {
         String dbUser = getMandatoryContextValue(STORE_DB_USER);
         String dbPass = getMandatoryContextValue(STORE_DB_PASSWORD);
 
+        // Single definition of the container env and labels, used both to create the container
+        // and to check that an existing one is the one this task would have created.
+        List<String> expectedEnv = List.of(
+                "QUARKUS_HTTP_PORT=8080",
+                "STORE.ROOT=/home/jboss",
+                "STORE.AUTH.OWNER=" + storeOwner,
+                "STORE.TOPOLOGY.ENABLED=" + storeTopologyEnabled,
+                "STORE.TOPOLOGY.HOST=consul",
+                "STORE.TOPOLOGY.PORT=8500",
+                "STORE.TOPOLOGY.SERVICE.HOST=" + storeFqdn,
+                "QUARKUS.DATASOURCE.USERNAME=" + dbUser,
+                "QUARKUS.DATASOURCE.PASSWORD=" + dbPass,
+                "QUARKUS.DATASOURCE.JDBC.URL=jdbc:postgresql://" + dbContainerName + ":5432/" + dbName
+        );
+        Map<String, String> expectedLabels = Map.of(
+                "traefik.enable", "true",
+                "traefik.docker.network", networkName,
+                "traefik.http.routers." + storeName + ".rule", "Host(`" + storeFqdn + "`)",
+                "traefik.http.routers." + storeName + ".entrypoints", "websecure",
+                "traefik.http.routers." + storeName + ".tls", "true",
+                "traefik.http.routers." + storeName + "-http.rule", "Host(`" + storeFqdn + "`)",
+                "traefik.http.routers." + storeName + "-http.entrypoints", "web",
+                "traefik.http.routers." + storeName + "-http.middlewares", "redirect-to-https",
+                "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme", "https",
+                "traefik.http.services." + storeName + ".loadbalancer.server.port", "8080"
+        );
         Optional<Container> container = client.listContainersCmd().withShowAll(true).withNameFilter(List.of(containerName)).exec().stream()
                 .filter(c -> Arrays.asList(c.getNames()).contains("/" + containerName)).findFirst();
         if (container.isEmpty()) {
             CreateContainerResponse response = client.createContainerCmd(imageName)
                     .withName(containerName)
                     .withHostName(containerName)
-                    .withEnv(
-                            "QUARKUS_HTTP_PORT=8080",
-                            "STORE.ROOT=/home/jboss",
-                            "STORE.AUTH.OWNER=" + storeOwner,
-                            "STORE.TOPOLOGY.ENABLED=" + storeTopologyEnabled,
-                            "STORE.TOPOLOGY.HOST=consul",
-                            "STORE.TOPOLOGY.PORT=8500",
-                            "STORE.TOPOLOGY.SERVICE.HOST=" + storeFqdn,
-                            "QUARKUS.DATASOURCE.USERNAME=" + dbUser,
-                            "QUARKUS.DATASOURCE.PASSWORD=" + dbPass,
-                            "QUARKUS.DATASOURCE.JDBC.URL=jdbc:postgresql://" + dbContainerName + ":5432/" + dbName
-                    )
-                    .withLabels(Map.of(
-                            "traefik.enable", "true",
-                            "traefik.docker.network", networkName,
-                            "traefik.http.routers." + storeName + ".rule", "Host(`" + storeFqdn + "`)",
-                            "traefik.http.routers." + storeName + ".entrypoints", "websecure",
-                            "traefik.http.routers." + storeName + ".tls", "true",
-                            "traefik.http.routers." + storeName + "-http.rule", "Host(`" + storeFqdn + "`)",
-                            "traefik.http.routers." + storeName + "-http.entrypoints", "web",
-                            "traefik.http.routers." + storeName + "-http.middlewares", "redirect-to-https",
-                            "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme", "https",
-                            "traefik.http.services." + storeName + ".loadbalancer.server.port", "8080"
-                    ))
+                    .withEnv(expectedEnv)
+                    .withLabels(expectedLabels)
                     .withHostConfig(HostConfig.newHostConfig()
                             .withNetworkMode(networkName)
                             .withExtraHosts("auth.mbyte.fr:172.25.0.2")
@@ -125,31 +129,11 @@ public class CreateDockerStoreTask extends Task {
                 throw new TaskException("Existing container hostname " + inspect.getConfig().getHostName() + " does not match expected " + containerName);
             }
             List<String> envVars = inspect.getConfig().getEnv() != null ? Arrays.asList(inspect.getConfig().getEnv()) : List.of();
-            List<String> expectedEnv = Arrays.asList(
-                    "QUARKUS_HTTP_PORT=8080",
-                    "STORE.ROOT=/home/jboss",
-                    "STORE.AUTH.OWNER=" + storeOwner,
-                    "STORE.TOPOLOGY.ENABLED=" + storeTopologyEnabled,
-                    "STORE.TOPOLOGY.HOST=consul",
-                    "STORE.TOPOLOGY.PORT=8500",
-                    "STORE.TOPOLOGY.SERVICE.HOST=" + storeFqdn,
-                    "QUARKUS.DATASOURCE.USERNAME=" + dbUser,
-                    "QUARKUS.DATASOURCE.PASSWORD=" + dbPass,
-                    "QUARKUS.DATASOURCE.JDBC.URL=jdbc:postgresql://" + dbContainerName + ":5432/" + dbName
-            );
             if (!new HashSet<>(envVars).containsAll(expectedEnv)) {
                 this.fail("Existing container environment variables do not match expected");
                 throw new TaskException("Existing container environment variables do not match expected");
             }
             Map<String, String> labels = inspect.getConfig().getLabels();
-            Map<String, String> expectedLabels = Map.of(
-                    "traefik.enable", "true",
-                    "traefik.docker.network", "mbyte",
-                    "traefik.http.routers." + storeOwner + ".rule", "Host(`" + storeFqdn + "`)",
-                    "traefik.http.routers." + storeOwner + ".entrypoints", "http",
-                    "traefik.http.routers." + storeOwner + ".service", storeOwner + "-http",
-                    "traefik.http.services." + storeOwner + "-http.loadbalancer.server.port", "8080"
-            );
             if (labels == null || !labels.entrySet().containsAll(expectedLabels.entrySet())) {
                 this.fail("Existing container labels do not match expected");
                 throw new TaskException("Existing container labels do not match expected");

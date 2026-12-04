@@ -33,7 +33,7 @@ import java.util.logging.Logger;
 public class IndexStoreServiceWorkerBean implements IndexStoreServiceWorker {
 
     private static final Logger LOGGER = Logger.getLogger(IndexStoreServiceWorkerBean.class.getName());
-    private static final String[] EVENTS_HANDLE = {"folder.create", "folder.delete", "file.create", "file.delete"};
+    private static final String[] EVENTS_HANDLE = {"folder.create", "folder.remove", "file.create", "file.remove"};
 
     @Inject ManagedExecutor executor;
 
