@@ -23,7 +23,7 @@ https://github.com/jayblanc/mbyte
 
 **Discord**  
 
-https://discord.gg/JrJeak3H
+https://discord.gg/EsjpbgsXJ
 
 ### Technologies used
 
