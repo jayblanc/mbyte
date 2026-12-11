@@ -44,11 +44,25 @@ Chaque nœud du plan de contrôle et chaque ferme est **un ordinateur de la prom
 |---|---|
 | **Le réseau** | Toutes les machines doivent se joindre. Le Wi-Fi de l'université isole souvent les clients entre eux : tester dès le premier jour. Sinon, un réseau dédié (un routeur Wi-Fi apporté pour l'occasion) ou un VPN maillé (Tailscale, ZeroTier, Headscale), qui donne à chaque machine une adresse stable quel que soit le réseau. |
 | **Les adresses annoncées** | Un composant annonce l'adresse **de sa machine** et un port publié, jamais l'adresse de son conteneur : sur macOS et Windows, les adresses des conteneurs ne sont pas joignables depuis l'extérieur. Chaque machine fournit son adresse aux composes par une variable (`HOST_IP` par exemple). |
-| **Les noms `*.mbyte.fr`** | Sur chaque machine et dans chaque navigateur de démonstration, `*.mbyte.fr` doit désigner le Traefik d'un nœud du plan de contrôle (fichier `hosts`). Que se passe-t-il si ce nœud tombe ? À traiter, ou à assumer et expliquer. |
+| **Les noms `*.mbyte.fr`** | Un fichier `hosts` fige `*.mbyte.fr` sur **une** machine : si elle tombe, l'application devient injoignable. Il faut un DNS qui ne renvoie que les Traefik vivants (voir « Une entrée qui survit à une panne » ci-dessous). |
 | **Les certificats** | L'autorité `provisioning/certs/ca.crt` doit être installée sur chaque machine qui ouvre l'application. |
 | **Les ports** | À ouvrir dans le pare-feu de chaque machine : Traefik (80, 443), Consul (8300, 8301 en TCP et UDP, 8500), PostgreSQL (5432), Artemis (61616), Keycloak entre ses instances (7800), le registre d'images, l'API Docker des fermes (2376), les ports publiés des stores. La liste exacte fait partie des contrats. |
 | **La sécurité** | L'API Docker d'une ferme ouverte sur le réseau donne le contrôle total de la machine : TLS **mutuel** obligatoire, seul le Manager a un certificat client. |
 | **Les systèmes** | Linux, macOS et Windows ne se comportent pas pareil (Docker Desktop, réseau, pare-feu). Une procédure « ajouter une machine » doit marcher sur les trois. |
+
+### Une entrée qui survit à une panne
+
+Une adresse IP virtuelle qui passe d'une machine à l'autre (keepalived, VRRP) est la solution classique, mais elle ne marchera pas ici : elle demande des machines Linux sur un même réseau local, Docker Desktop ne la permet pas, les bornes Wi-Fi filtrent souvent ses annonces et un VPN maillé ne la transporte pas.
+
+**Piste à suivre : le DNS lu dans Consul.**
+
+- Chaque machine du plan de contrôle fait tourner un petit serveur DNS (CoreDNS par exemple). Il répond à `*.mbyte.fr` avec les adresses des Traefik **en bonne santé**, qu'il lit dans le DNS de Consul (service `traefik`, port 8600) : une règle de réécriture du nom et un renvoi vers Consul suffisent.
+- Quand une machine tombe, son Traefik échoue à son health check, Consul le retire, et le DNS ne la renvoie plus. Le DNS de Consul a un TTL de 0 par défaut : aucune ancienne réponse ne reste en cache.
+- Le DNS est lui-même redondé : les machines déclarent les 3 machines du plan de contrôle comme serveurs DNS.
+- Quand un nom renvoie plusieurs adresses et que l'une ne répond pas, les navigateurs essaient la suivante.
+- Avec Tailscale, le *split DNS* envoie toutes les questions sur `mbyte.fr` vers ces 3 serveurs, sur toutes les machines du réseau, sans rien configurer sur chacune.
+
+La bascule n'est pas instantanée (délai du health check, connexions déjà ouvertes) : mesurez-la et expliquez-la pendant la démonstration.
 
 Pour développer seul avant l'intégration, une ferme peut se simuler sur son propre poste avec un conteneur `docker:dind`. La démonstration, elle, se fait sur des machines distinctes.
 
@@ -63,9 +77,10 @@ Le projet est découpé en cinq chantiers. Une équipe par chantier : c'est vous
 - Keycloak en 3 instances qui partagent leurs sessions (cache Infinispan distribué).
 - Traefik qui lit Consul (`consulCatalog`) en plus de Docker.
 - Un compose « contrôle », le même sur les 3 machines, paramétré par l'adresse de la machine et celles de ses pairs.
-- Le réseau entre les machines, les noms `*.mbyte.fr`, les certificats et les ports (voir « Sur de vraies machines »).
+- Le réseau entre les machines, les certificats et les ports (voir « Sur de vraies machines »).
+- L'entrée de l'application : un DNS sur chaque machine du plan de contrôle qui résout `*.mbyte.fr` vers les Traefik vivants, d'après Consul (voir « Une entrée qui survit à une panne »).
 
-*C'est fini quand* : on ferme l'une des 3 machines du plan de contrôle et on peut toujours se connecter, et le primaire PostgreSQL bascule seul.
+*C'est fini quand* : on ferme l'une des 3 machines du plan de contrôle, y compris celle dont le navigateur utilisait le Traefik, et on peut toujours se connecter, et le primaire PostgreSQL bascule seul.
 
 ### B. Messagerie (3 personnes)
 
