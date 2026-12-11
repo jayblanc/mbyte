@@ -14,6 +14,12 @@ services:
       - ./provisioning/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./provisioning/dynamic:/etc/traefik/dynamic:ro
       - ./provisioning/certs:/certs:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`proxy.mbyte.fr`)"
+      - "traefik.http.routers.dashboard.entrypoints=websecure"
+      - "traefik.http.routers.dashboard.tls=true"
+      - "traefik.http.routers.dashboard.service=api@internal"
     networks:
       mbyte.fr:
         ipv4_address: 172.25.0.2
@@ -161,6 +167,9 @@ networks:
       driver: default
       config:
         - subnet: 172.25.0.0/16
+          # Adresses attribuées automatiquement (stores, services répliqués) : hors des adresses fixes 172.25.0.x,
+          # sinon un conteneur sans adresse fixe peut prendre celle d'un service pas encore démarré.
+          ip_range: 172.25.128.0/17
 
 volumes:
   mbyte.db.volume:

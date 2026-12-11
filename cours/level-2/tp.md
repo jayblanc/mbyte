@@ -41,15 +41,17 @@ Démarrer, ouvrir `https://portainer.mbyte.fr`, créer le compte administrateur,
 1. Essayer : `docker compose up -d --scale gui=3`. Lire le message d'erreur.
 2. Pour le service `gui`, retirer ce qui impose un conteneur unique (`container_name`, `hostname`, `ipv4_address`).
 3. Relancer avec `--scale gui=3`.
-4. Dans Traefik et dans Portainer, vérifier que les trois instances sont derrière le même service.
+4. Dans le tableau de bord de Traefik (`https://proxy.mbyte.fr`) et dans Portainer, vérifier que les trois instances sont derrière le même service.
 5. Recharger la page plusieurs fois en suivant les logs (`docker compose logs -f gui`) : qui répond ?
 
-**À noter** : pourquoi Traefik, lui, doit-il garder son adresse fixe ? Chercher `172.25.0.2` dans le dépôt.
+**À noter** :
+- Relever les adresses IP des trois instances (`docker network inspect mbyte.fr`). Pourquoi sont-elles en `172.25.128.x` et pas en `172.25.0.x` ? Lire la section `networks` du compose (`ip_range`) : que se passerait-il sans elle si une instance de `gui` démarrait avant Traefik ?
+- Pourquoi Traefik, lui, doit-il garder son adresse fixe ? Chercher `172.25.0.2` dans le dépôt.
 
 ## Étape 3 — Deux Managers (30 min)
 
-1. Appliquer la même modification au service `manager`, puis `--scale manager=2`.
-2. Créer un store depuis la GUI en suivant les logs des deux Managers.
+1. Appliquer la même modification au service `manager`, puis `--scale manager=2`. **Garder `extra_hosts`** : il fait désigner `auth.mbyte.fr` par Traefik, seul à parler HTTPS. Sans lui, le nom désigne directement le conteneur Keycloak (alias réseau), qui n'écoute qu'en HTTP sur le port 80, et le Manager ne peut plus valider les jetons.
+2. Créer un store depuis la GUI en suivant les logs des deux Managers (`docker compose logs -f manager`).
 3. Répondre :
    - Quelle instance a reçu la requête HTTP ? Laquelle a exécuté les tâches ? Est-ce toujours la même ?
    - La GUI a-t-elle affiché la progression à chaque fois ? Refaire l'essai plusieurs fois.
