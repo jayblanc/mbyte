@@ -6,8 +6,9 @@
 
 Transformer le déploiement actuel de mByte, qui tient en un seul `docker-compose.yml` sur une seule machine, en une infrastructure où :
 
-- la **partie contrôle** (Traefik, Consul, Keycloak, Manager, la messagerie et leurs bases) est **redondée sur 3 nœuds** ;
+- la **partie contrôle** (Traefik, Consul, Keycloak, Manager, la messagerie et leurs bases) est **redondée sur 3 machines** ;
 - les **stores** tournent dans des **fermes**, isolées du plan de contrôle et hébergées sur **d'autres machines** ;
+- tout tourne **pour de vrai sur vos ordinateurs** : au moins 3 portables pour le plan de contrôle et 2 pour les fermes ;
 - le Manager choisit la ferme qui accueille un nouveau store, et un store peut **déménager** d'une ferme à l'autre ;
 - **la panne d'un nœud du plan de contrôle ne se voit pas** de l'utilisateur, même en pleine création de store.
 
@@ -35,11 +36,21 @@ Consul répond à presque toutes les questions du sujet. Utilisez-le plutôt que
 
 Topologie Consul : **3 serveurs** dans le plan de contrôle, **un agent client par ferme** qui rejoint les serveurs (`retry_join`). Les stores ne parlent qu'à l'agent de leur ferme.
 
-### Simuler plusieurs machines sur un poste
+### Sur de vraies machines
 
-Une ferme est **un conteneur `docker:dind`** : il a son propre démon Docker, sa propre adresse IP et son agent Consul. Du point de vue de l'architecture, c'est une machine distincte. Tout le projet doit pouvoir tourner sur un seul poste. Le même compose « ferme » doit aussi pouvoir tourner sur une vraie seconde machine, en ne changeant que des variables d'environnement (adresse des serveurs Consul, adresse de Traefik).
+Chaque nœud du plan de contrôle et chaque ferme est **un ordinateur de la promotion**. C'est ce qui rend le projet réaliste : une panne, c'est un portable qu'on ferme. Mais cela impose de régler des problèmes qu'une seule machine cache :
 
-Trois répliques sur un même poste ne sont pas de la haute disponibilité réelle : c'est une **simulation de la topologie**. Ce qui compte, c'est le comportement de chaque composant quand un de ses pairs disparaît.
+| Problème | À prévoir |
+|---|---|
+| **Le réseau** | Toutes les machines doivent se joindre. Le Wi-Fi de l'université isole souvent les clients entre eux : tester dès le premier jour. Sinon, un réseau dédié (un routeur Wi-Fi apporté pour l'occasion) ou un VPN maillé (Tailscale, ZeroTier, Headscale), qui donne à chaque machine une adresse stable quel que soit le réseau. |
+| **Les adresses annoncées** | Un composant annonce l'adresse **de sa machine** et un port publié, jamais l'adresse de son conteneur : sur macOS et Windows, les adresses des conteneurs ne sont pas joignables depuis l'extérieur. Chaque machine fournit son adresse aux composes par une variable (`HOST_IP` par exemple). |
+| **Les noms `*.mbyte.fr`** | Sur chaque machine et dans chaque navigateur de démonstration, `*.mbyte.fr` doit désigner le Traefik d'un nœud du plan de contrôle (fichier `hosts`). Que se passe-t-il si ce nœud tombe ? À traiter, ou à assumer et expliquer. |
+| **Les certificats** | L'autorité `provisioning/certs/ca.crt` doit être installée sur chaque machine qui ouvre l'application. |
+| **Les ports** | À ouvrir dans le pare-feu de chaque machine : Traefik (80, 443), Consul (8300, 8301 en TCP et UDP, 8500), PostgreSQL (5432), Artemis (61616), Keycloak entre ses instances (7800), le registre d'images, l'API Docker des fermes (2376), les ports publiés des stores. La liste exacte fait partie des contrats. |
+| **La sécurité** | L'API Docker d'une ferme ouverte sur le réseau donne le contrôle total de la machine : TLS **mutuel** obligatoire, seul le Manager a un certificat client. |
+| **Les systèmes** | Linux, macOS et Windows ne se comportent pas pareil (Docker Desktop, réseau, pare-feu). Une procédure « ajouter une machine » doit marcher sur les trois. |
+
+Pour développer seul avant l'intégration, une ferme peut se simuler sur son propre poste avec un conteneur `docker:dind`. La démonstration, elle, se fait sur des machines distinctes.
 
 ## Les chantiers
 
@@ -51,9 +62,10 @@ Le projet est découpé en cinq chantiers. Une équipe par chantier : c'est vous
 - PostgreSQL en 1 primaire et 2 réplicas avec Patroni. Les clients (Keycloak, Manager) doivent toujours atteindre le primaire : HAProxy, ou nom DNS Consul du primaire.
 - Keycloak en 3 instances qui partagent leurs sessions (cache Infinispan distribué).
 - Traefik qui lit Consul (`consulCatalog`) en plus de Docker.
-- Un compose « contrôle » qui démarre l'ensemble.
+- Un compose « contrôle », le même sur les 3 machines, paramétré par l'adresse de la machine et celles de ses pairs.
+- Le réseau entre les machines, les noms `*.mbyte.fr`, les certificats et les ports (voir « Sur de vraies machines »).
 
-*C'est fini quand* : on arrête n'importe quel conteneur du plan de contrôle et on peut toujours se connecter, et le primaire PostgreSQL bascule seul.
+*C'est fini quand* : on ferme l'une des 3 machines du plan de contrôle et on peut toujours se connecter, et le primaire PostgreSQL bascule seul.
 
 ### B. Messagerie (3 personnes)
 
@@ -73,13 +85,13 @@ Le projet est découpé en cinq chantiers. Une équipe par chantier : c'est vous
 
 ### D. Fermes (4 personnes)
 
-- Le compose « ferme » : `docker:dind`, agent Consul, réseau privé des stores.
-- Les **images** : le démon Docker d'une ferme ne voit pas les images construites sur le poste. Il faut un registre d'images (`registry:2`) d'où chaque ferme tire l'image du store et celle de PostgreSQL.
+- Le compose « ferme » : agent Consul, réseau privé des stores, API Docker exposée en TLS mutuel. Sur Linux, le démon Docker de la machine peut l'exposer directement. Docker Desktop (macOS, Windows) ne sait pas exposer son API en TLS sur le réseau : un conteneur `docker:dind` qui publie son API et une plage de ports pour les stores est une solution. À vous de choisir et de justifier.
+- Les **images** : une ferme ne voit pas les images construites sur une autre machine. Il faut un registre d'images (`registry:2`) dans le plan de contrôle, d'où chaque ferme tire l'image du store et celle de PostgreSQL.
 - Le pilotage par le Manager : API Docker de la ferme en TCP+TLS (`DockerClientProducer` gère déjà le TLS). Le Manager ne connaît plus *un* Docker mais la **liste des fermes**, lue dans Consul.
 - Le **placement** : une règle pour choisir la ferme d'un nouveau store (la moins chargée, par exemple), à justifier.
 - L'enregistrement des stores : l'adresse annoncée est joignable depuis le plan de contrôle, l'identifiant d'instance est unique (aujourd'hui figé à `.1`), le health check est un check HTTP sur `/q/health`. Retirer les labels Traefik et l'adresse `172.25.0.2` codée en dur dans `CreateDockerStoreTask`, et rendre `trusted-proxies` paramétrable côté store.
 
-*C'est fini quand* : on ajoute une ferme sans rien arrêter, les nouveaux stores s'y répartissent et sont joignables par `https://<utilisateur>.s.mbyte.fr`.
+*C'est fini quand* : on ajoute la machine d'un étudiant comme nouvelle ferme sans rien arrêter, les nouveaux stores s'y répartissent et sont joignables par `https://<utilisateur>.s.mbyte.fr`.
 
 ### E. Déménagement et intégration (2 personnes)
 
@@ -107,16 +119,17 @@ Le projet se fait **en programmation agentique**. Les agents écrivent vite, mai
 ## Livrables
 
 1. Le code sur une branche du dépôt, intégrée et qui démarre.
-2. Un compose « contrôle » et un compose « ferme ».
+2. Un compose « contrôle » et un compose « ferme », avec la procédure pour ajouter une machine (Linux, macOS, Windows).
 3. Le schéma d'architecture mis à jour avec ce qui a vraiment été fait.
 4. Les contrats (fichier dans le dépôt).
 5. Une présentation commune et une **démonstration en direct**, sur ce scénario :
-   1. démarrer le plan de contrôle et deux fermes ;
+   1. démarrer le plan de contrôle sur 3 machines et deux fermes sur 2 autres ;
    2. créer plusieurs stores : ils se répartissent sur les deux fermes ;
    3. **tuer le Manager qui exécute une création de store** : un autre la termine et la GUI affiche la fin ;
    4. tuer un Keycloak et le primaire PostgreSQL : on reste connecté, la base bascule ;
-   5. ajouter une troisième ferme sans rien arrêter ;
-   6. déménager un store vers la nouvelle ferme.
+   5. **fermer une machine du plan de contrôle** : l'application continue de répondre ;
+   6. ajouter la machine d'un étudiant comme troisième ferme, sans rien arrêter ;
+   7. déménager un store vers la nouvelle ferme.
 
 ## Évaluation
 

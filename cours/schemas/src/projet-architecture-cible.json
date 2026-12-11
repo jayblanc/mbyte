@@ -23,7 +23,7 @@
     { "id": "docker2", "type": "backend", "label": "Stores + bases", "sublabel": "Docker de la ferme N", "brand": "docker" }
   ],
   "boundaries": [
-    { "kind": "region", "label": "Plan de contrôle : 3 nœuds", "wraps": ["traefik", "gui", "keycloak", "manager", "artemis", "pg", "consul"] },
+    { "kind": "region", "label": "Plan de contrôle : 3 machines", "wraps": ["traefik", "gui", "keycloak", "manager", "artemis", "pg", "consul"] },
     { "kind": "region", "label": "Ferme 1 (autre machine)", "wraps": ["agent1", "docker1"] },
     { "kind": "region", "label": "Ferme N (autre machine)", "wraps": ["agent2", "docker2"] }
   ],
@@ -49,6 +49,6 @@
   "cards": [
     { "dot": "emerald", "title": "Pourquoi trois nœuds", "items": ["Consul et Patroni votent à la majorité", "Avec 2 nœuds, une panne bloque tout"] },
     { "dot": "amber", "title": "Consul, colonne vertébrale", "items": ["Stores et fermes s'y annoncent", "Traefik y lit ses routes", "Les managers s'y partagent les process"] },
-    { "dot": "rose", "title": "Une ferme", "items": ["Une machine, un démon Docker, un agent Consul", "Simulée par un conteneur docker:dind"] }
+    { "dot": "rose", "title": "Une ferme", "items": ["Un démon Docker, un agent Consul", "Un ordinateur de la promotion"] }
   ]
 }
