@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Projet commun — plan de contrôle redondé et fermes de stores",
+    "output": "cours/schemas/projet-architecture-cible.html",
+    "quality_profile": "showcase",
+    "locale": "fr"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "users", "type": "external", "label": "Utilisateurs", "sublabel": "navigateurs" },
+    { "id": "traefik", "type": "cloud", "label": "Traefik", "sublabel": "entrée unique, lit Consul" },
+    { "id": "gui", "type": "frontend", "label": "GUI × 3", "sublabel": "sans état" },
+    { "id": "keycloak", "type": "security", "label": "Keycloak × 3", "sublabel": "cache Infinispan partagé" },
+    { "id": "manager", "type": "backend", "label": "Manager × 3", "sublabel": "WebSockets, process" },
+    { "id": "artemis", "type": "messagebus", "label": "ActiveMQ Artemis", "sublabel": "primaire + secours" },
+    { "id": "pg", "type": "database", "label": "PostgreSQL × 3", "sublabel": "Patroni : 1 primaire, 2 réplicas", "brand": "postgresql" },
+    { "id": "consul", "type": "backend", "label": "Consul × 3 serveurs", "sublabel": "catalogue, verrous, quorum 2/3" },
+    { "id": "agent1", "type": "backend", "label": "Agent Consul", "sublabel": "ferme 1" },
+    { "id": "docker1", "type": "backend", "label": "Stores + bases", "sublabel": "Docker de la ferme 1", "brand": "docker" },
+    { "id": "agent2", "type": "backend", "label": "Agent Consul", "sublabel": "ferme N" },
+    { "id": "docker2", "type": "backend", "label": "Stores + bases", "sublabel": "Docker de la ferme N", "brand": "docker" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Plan de contrôle : 3 nœuds", "wraps": ["traefik", "gui", "keycloak", "manager", "artemis", "pg", "consul"] },
+    { "kind": "region", "label": "Ferme 1 (autre machine)", "wraps": ["agent1", "docker1"] },
+    { "kind": "region", "label": "Ferme N (autre machine)", "wraps": ["agent2", "docker2"] }
+  ],
+  "connections": [
+    { "id": "u-t", "from": "users", "to": "traefik", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "t-g", "from": "traefik", "to": "gui", "label": "www" },
+    { "id": "t-k", "from": "traefik", "to": "keycloak", "label": "auth" },
+    { "id": "t-m", "from": "traefik", "to": "manager", "label": "API, WebSocket" },
+    { "id": "t-c", "from": "traefik", "to": "consul", "label": "lit le catalogue" },
+    { "id": "t-d1", "from": "traefik", "to": "docker1", "label": "route vers le store", "variant": "emphasis" },
+    { "id": "t-d2", "from": "traefik", "to": "docker2", "label": "route vers le store", "variant": "emphasis" },
+    { "id": "m-a", "from": "manager", "to": "artemis", "label": "événements JMS", "variant": "dashed" },
+    { "id": "m-pg", "from": "manager", "to": "pg", "label": "SQL" },
+    { "id": "k-pg", "from": "keycloak", "to": "pg", "label": "SQL" },
+    { "id": "m-c", "from": "manager", "to": "consul", "label": "fermes, verrous" },
+    { "id": "m-d1", "from": "manager", "to": "docker1", "label": "API Docker TLS", "variant": "dashed" },
+    { "id": "m-d2", "from": "manager", "to": "docker2", "label": "API Docker TLS", "variant": "dashed" },
+    { "id": "d1-a1", "from": "docker1", "to": "agent1", "label": "s'enregistre" },
+    { "id": "d2-a2", "from": "docker2", "to": "agent2", "label": "s'enregistre" },
+    { "id": "a1-c", "from": "agent1", "to": "consul", "label": "rejoint" },
+    { "id": "a2-c", "from": "agent2", "to": "consul", "label": "rejoint" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Pourquoi trois nœuds", "items": ["Consul et Patroni votent à la majorité", "Avec 2 nœuds, une panne bloque tout"] },
+    { "dot": "amber", "title": "Consul, colonne vertébrale", "items": ["Stores et fermes s'y annoncent", "Traefik y lit ses routes", "Les managers s'y partagent les process"] },
+    { "dot": "rose", "title": "Une ferme", "items": ["Une machine, un démon Docker, un agent Consul", "Simulée par un conteneur docker:dind"] }
+  ]
+}
